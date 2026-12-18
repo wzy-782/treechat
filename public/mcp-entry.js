@@ -91,6 +91,7 @@ async function runPoll() {
 const api = {
   health: () => call('treechat_health'),
   listModels: () => call('treechat_list_models'),
+  listSkills: (workspaceDir = '') => call('treechat_list_skills', workspaceDir ? { workspaceDir } : {}),
   listTrees: () => call('treechat_list_trees'),
   getTree: (treeId) => call('treechat_get_tree', { treeId }),
   createTree: (body) => call('treechat_create_tree', body),

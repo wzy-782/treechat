@@ -109,11 +109,13 @@
 
         <form id="composer" class="composer">
           <div class="composer-box">
-            <textarea id="composer-input" rows="2" placeholder="Ask about this repo… (Enter to send)"></textarea>
+            <div id="skill-menu" class="skill-menu" role="listbox" aria-label="Skills" hidden></div>
+            <textarea id="composer-input" rows="2" placeholder="Ask about this repo… (/ for skills, Enter to send)"></textarea>
             <div class="composer-footer">
-              <span class="composer-hint">Highlight text to branch</span>
+              <span class="composer-hint">Highlight to branch · / for skills</span>
               <div class="composer-btns">
-                <select id="model-select" class="model-select" aria-label="Model" title="Model for next message" hidden></select>
+                <select id="model-select" class="model-select" aria-label="Model" title="Model" hidden></select>
+                <select id="effort-select" class="effort-select" aria-label="Thinking effort" title="Thinking effort" hidden></select>
                 <button id="stop-btn" type="button" class="btn btn-danger btn-xs" hidden>Stop</button>
                 <button id="send-btn" type="submit" class="btn btn-primary btn-xs">Send</button>
               </div>

@@ -17373,6 +17373,84 @@ async function listAgyModels(agyBin) {
   if (list.length) cachedModels = list;
   return list;
 }
+function parseSkillFrontmatter(md) {
+  const m = String(md ?? "").match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return null;
+  const fields = {};
+  const lines = m[1].split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const kv = lines[i].match(/^([a-zA-Z0-9_-]+):\s*(.*)$/);
+    if (!kv) continue;
+    const key = kv[1];
+    const val = kv[2].trim();
+    if (val === ">" || val === ">-" || val === "|" || val === "|-") {
+      const block = [];
+      while (i + 1 < lines.length && (/^\s+/.test(lines[i + 1]) || !lines[i + 1].trim())) {
+        i++;
+        block.push(lines[i].trim());
+      }
+      fields[key] = block.filter(Boolean).join(" ").trim();
+    } else {
+      fields[key] = val.replace(/^["']|["']$/g, "");
+    }
+  }
+  return fields;
+}
+function readSkillDirs(parentDir, seen, out) {
+  let entries;
+  try {
+    entries = import_node_fs2.default.readdirSync(parentDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const ent of entries) {
+    if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
+    const skillPath = import_node_path2.default.join(parentDir, ent.name, "SKILL.md");
+    let raw;
+    try {
+      raw = import_node_fs2.default.readFileSync(skillPath, "utf8");
+    } catch {
+      continue;
+    }
+    const fm = parseSkillFrontmatter(raw);
+    const name = fm?.name || ent.name;
+    if (!name || name === "treechat" || fm?.["disable-slash-command"] === "true" || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ name, description: cleanLine(fm?.description || "", 110) });
+  }
+}
+function readPluginSkills(pluginsRoot, seen, out) {
+  let plugins;
+  try {
+    plugins = import_node_fs2.default.readdirSync(pluginsRoot, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const ent of plugins) {
+    if (!ent.isDirectory() && !ent.isSymbolicLink()) continue;
+    const pDir = import_node_path2.default.join(pluginsRoot, ent.name);
+    try {
+      const pj = JSON.parse(import_node_fs2.default.readFileSync(import_node_path2.default.join(pDir, "plugin.json"), "utf8"));
+      if (pj?.disabled === true) continue;
+    } catch {
+    }
+    readSkillDirs(import_node_path2.default.join(pDir, "skills"), seen, out);
+  }
+}
+function listAvailableSkills(workspaceDir = "", homeDir = import_node_os.default.homedir()) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  if (workspaceDir) {
+    for (const root of [".agents", ".agent", "_agents", "_agent"]) {
+      readSkillDirs(import_node_path2.default.join(workspaceDir, root, "skills"), seen, out);
+      readPluginSkills(import_node_path2.default.join(workspaceDir, root, "plugins"), seen, out);
+    }
+  }
+  const globalCfg = import_node_path2.default.join(homeDir, ".gemini", "config");
+  readSkillDirs(import_node_path2.default.join(globalCfg, "skills"), seen, out);
+  readPluginSkills(import_node_path2.default.join(globalCfg, "plugins"), seen, out);
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
 function excerptAround(text, needle, radius = 320) {
   const raw = String(text ?? "");
   if (!raw) return "";
@@ -17388,42 +17466,45 @@ function excerptAround(text, needle, radius = 320) {
 }
 function buildPrompt({ tree, node: node2, question }) {
   if (node2.agyConversationId) return question;
+  const ctxParts = [READ_ONLY_NOTE];
   if (!node2.parentId) {
-    if (!node2.externalQuote) return `${READ_ONLY_NOTE}
+    if (node2.externalQuote) {
+      ctxParts.push("", `Quoted excerpt from the user's main conversation:
+> ${node2.externalQuote.replace(/\n/g, "\n> ")}`);
+    }
+  } else {
+    const parent = tree.nodes[node2.parentId];
+    const trail = getAncestors(tree, node2.parentId).map((n) => n.summary).join(" > ");
+    ctxParts.push("", "This is a nested side question in a reading session.", `Topic trail: ${trail}`);
+    if (node2.anchor && parent) {
+      const src = parent.messages.find((m) => m.id === node2.anchor.messageId);
+      ctxParts.push(`Highlighted text from the parent message:
+> ${node2.anchor.exact.replace(/\n/g, "\n> ")}`);
+      if (src) ctxParts.push(`Surrounding excerpt:
+${excerptAround(src.content, node2.anchor.exact)}`);
+    } else if (node2.externalQuote) {
+      ctxParts.push(`Quoted excerpt from the user's main conversation:
+> ${node2.externalQuote.replace(/\n/g, "\n> ")}`);
+    } else if (parent?.messages.length) {
+      const last = parent.messages[parent.messages.length - 1];
+      ctxParts.push(`Parent context:
+${excerptAround(last.content, "")}`);
+    }
+  }
+  if (question.trimStart().startsWith("/")) {
+    return `${question.trimStart()}
+
+---
+Context:
+${ctxParts.join("\n")}`;
+  }
+  const heading = node2.parentId ? "Side question:" : node2.externalQuote ? "Question:" : "";
+  return heading ? `${ctxParts.join("\n")}
+
+${heading}
+${question}` : `${ctxParts.join("\n")}
 
 ${question}`;
-    return [
-      READ_ONLY_NOTE,
-      "",
-      `Quoted excerpt from the user's main conversation:
-> ${node2.externalQuote.replace(/\n/g, "\n> ")}`,
-      "",
-      `Question:
-${question}`
-    ].join("\n");
-  }
-  const parent = tree.nodes[node2.parentId];
-  const trail = getAncestors(tree, node2.parentId).map((n) => n.summary).join(" > ");
-  const parts = [READ_ONLY_NOTE, "", `This is a nested side question in a reading session.`, `Topic trail: ${trail}`];
-  if (node2.anchor && parent) {
-    const src = parent.messages.find((m) => m.id === node2.anchor.messageId);
-    parts.push(`Highlighted text from the parent message:
-> ${node2.anchor.exact.replace(/\n/g, "\n> ")}`);
-    if (src) {
-      parts.push(`Surrounding excerpt:
-${excerptAround(src.content, node2.anchor.exact)}`);
-    }
-  } else if (node2.externalQuote) {
-    parts.push(`Quoted excerpt from the user's main conversation:
-> ${node2.externalQuote.replace(/\n/g, "\n> ")}`);
-  } else if (parent?.messages.length) {
-    const last = parent.messages[parent.messages.length - 1];
-    parts.push(`Parent context:
-${excerptAround(last.content, "")}`);
-  }
-  parts.push("", `Side question:
-${question}`);
-  return parts.join("\n");
 }
 function parseStreamLine(line) {
   const trimmed = line.trim();
@@ -17625,6 +17706,9 @@ var TreeEngine = class {
     const models = await listAgyModels(resolveAgyBin());
     return { models, defaultModel: this.defaultModel };
   }
+  listSkills(workspaceDir = "") {
+    return { skills: listAvailableSkills(String(workspaceDir ?? "").trim()) };
+  }
   listTrees() {
     return { trees: this.store.listTrees() };
   }
@@ -17813,6 +17897,12 @@ var TOOLS = [
     _meta: APP_ONLY
   },
   {
+    name: "treechat_list_skills",
+    description: "List available global and workspace skills for slash-command autocomplete.",
+    inputSchema: { type: "object", properties: { workspaceDir: { type: "string" } } },
+    _meta: APP_ONLY
+  },
+  {
     name: "treechat_list_trees",
     description: "List saved conversation trees.",
     inputSchema: { type: "object", properties: {} },
@@ -17910,6 +18000,8 @@ async function handleTool(name, args = {}) {
       return ok(engine.health());
     case "treechat_list_models":
       return ok(await engine.listModels());
+    case "treechat_list_skills":
+      return ok(engine.listSkills(args.workspaceDir));
     case "treechat_list_trees":
       return ok(engine.listTrees());
     case "treechat_get_tree":

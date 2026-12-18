@@ -216,3 +216,55 @@ export function exportTreeMarkdown(tree) {
   walk(tree.rootId, 0);
   return `${lines.join('\n').trimEnd()}\n`;
 }
+
+const EFFORT_ORDER = ['None', 'Low', 'Medium', 'High', 'XHigh', 'Max'];
+const EFFORT_RE = /^(.+?)\s+\((None|Low|Medium|High|XHigh|Max)\)$/i;
+
+export function groupModels(models = []) {
+  const groups = [];
+  const byBase = new Map();
+  for (const m of models) {
+    if (!m?.id || !m?.label) continue;
+    const match = m.label.match(EFFORT_RE);
+    if (!match) {
+      if (!byBase.has(m.label)) {
+        const g = { base: m.label, id: m.id, efforts: [] };
+        byBase.set(m.label, g);
+        groups.push(g);
+      }
+      continue;
+    }
+    const base = match[1].trim();
+    const rawEff = match[2].toLowerCase();
+    const effort = EFFORT_ORDER.find((e) => e.toLowerCase() === rawEff) ?? match[2];
+    let g = byBase.get(base);
+    if (!g) {
+      g = { base, id: null, efforts: [] };
+      byBase.set(base, g);
+      groups.push(g);
+    }
+    if (!g.efforts.some((e) => e.effort === effort)) g.efforts.push({ effort, id: m.id });
+  }
+  for (const g of groups) {
+    g.efforts.sort((a, b) => EFFORT_ORDER.indexOf(a.effort) - EFFORT_ORDER.indexOf(b.effort));
+  }
+  return groups;
+}
+
+export function pickDefaultEffort(efforts, preferred = '') {
+  if (!efforts?.length) return '';
+  if (preferred && efforts.some((e) => e.effort === preferred)) return preferred;
+  for (const fallback of ['High', 'Medium', 'Low']) {
+    if (efforts.some((e) => e.effort === fallback)) return fallback;
+  }
+  return efforts[0].effort;
+}
+
+export function resolveGroupedModel(groups, base, effort) {
+  if (!base) return '';
+  const g = groups.find((x) => x.base === base);
+  if (!g) return '';
+  if (!g.efforts.length) return g.id || '';
+  const hit = g.efforts.find((e) => e.effort === effort) ?? g.efforts[0];
+  return hit?.id || '';
+}

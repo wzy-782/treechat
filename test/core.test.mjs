@@ -7,15 +7,25 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { buildPrompt, formatToolLabel, parseModelsOutput, parseStreamLine } from '../lib/agy.mjs';
+import {
+  buildPrompt,
+  formatToolLabel,
+  listAvailableSkills,
+  parseModelsOutput,
+  parseSkillFrontmatter,
+  parseStreamLine,
+} from '../lib/agy.mjs';
 import { TreeStore } from '../lib/store.mjs';
 import {
   countOpenDescendants,
   exportTreeMarkdown,
   filterTreeNodes,
   getAncestorIds,
+  groupModels,
   layoutTree,
+  pickDefaultEffort,
   resolveAnchor,
+  resolveGroupedModel,
   splitAnchorSegments,
 } from '../public/core.js';
 
@@ -209,6 +219,60 @@ test('countOpenDescendants, filterTreeNodes, and exportTreeMarkdown work on nest
   assert.match(md, /^#### \[ \] QP depth/m);
 });
 
+test('groupModels pairs base models with sorted thinking efforts and resolves exact IDs', () => {
+  const groups = groupModels([
+    { id: 'auto', label: 'Gemini Pro Next' },
+    { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)' },
+    { id: 'gemini-4-neon-low', label: 'Gemini 4 Neon (Low)' },
+    { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+    { id: 'fable-5.2-max', label: 'Claude Fable 5.2 (Max)' },
+    { id: 'fable-5.2-medium', label: 'Claude Fable 5.2 (Medium)' },
+  ]);
+  assert.equal(groups.length, 3);
+  assert.deepEqual(groups[0], { base: 'Gemini Pro Next', id: 'auto', efforts: [] });
+  assert.deepEqual(groups[1].efforts.map((e) => e.effort), ['Low', 'High', 'XHigh']);
+  assert.equal(pickDefaultEffort(groups[1].efforts, 'XHigh'), 'XHigh');
+  assert.equal(pickDefaultEffort(groups[2].efforts, 'XHigh'), 'Medium');
+  assert.equal(resolveGroupedModel(groups, 'Gemini 4 Neon', 'High'), 'gemini-4-neon-high');
+  assert.equal(resolveGroupedModel(groups, 'Gemini Pro Next', 'High'), 'auto');
+  assert.equal(resolveGroupedModel(groups, '', 'High'), '');
+});
+
+test('listAvailableSkills discovers workspace and global skills and buildPrompt preserves leading slash commands', () => {
+  const dir = mkTmp();
+  const home = path.join(dir, 'home');
+  const ws = path.join(dir, 'ws');
+  try {
+    fs.mkdirSync(path.join(ws, '.agents', 'skills', 'repo-guide'), { recursive: true });
+    fs.writeFileSync(path.join(ws, '.agents', 'skills', 'repo-guide', 'SKILL.md'), '---\nname: repo-guide\ndescription: >-\n  Workspace\n  guide\n---\nBody');
+    fs.mkdirSync(path.join(home, '.gemini', 'config', 'skills', 'hidden'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.gemini', 'config', 'skills', 'hidden', 'SKILL.md'), '---\nname: hidden\ndisable-slash-command: true\ndescription: Hidden\n---\n');
+    fs.mkdirSync(path.join(home, '.gemini', 'config', 'plugins', 'demo', 'skills', 'explain'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.gemini', 'config', 'plugins', 'demo', 'plugin.json'), '{"name":"demo"}');
+    fs.writeFileSync(path.join(home, '.gemini', 'config', 'plugins', 'demo', 'skills', 'explain', 'SKILL.md'), '---\nname: explain\ndescription: Explain code\n---\n');
+    fs.mkdirSync(path.join(home, '.gemini', 'config', 'plugins', 'off', 'skills', 'nope'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.gemini', 'config', 'plugins', 'off', 'plugin.json'), '{"name":"off","disabled":true}');
+    fs.writeFileSync(path.join(home, '.gemini', 'config', 'plugins', 'off', 'skills', 'nope', 'SKILL.md'), '---\nname: nope\ndescription: Disabled\n---\n');
+
+    assert.equal(parseSkillFrontmatter('---\nname: a\ndescription: "hi"\n---').description, 'hi');
+    const skills = listAvailableSkills(ws, home);
+    assert.deepEqual(skills, [
+      { name: 'explain', description: 'Explain code' },
+      { name: 'repo-guide', description: 'Workspace guide' },
+    ]);
+
+    const slashPrompt = buildPrompt({
+      tree: { nodes: { r: { id: 'r', parentId: null, summary: 'Root', messages: [] } } },
+      node: { id: 'c', parentId: 'r', anchor: null, externalQuote: 'RDMA', agyConversationId: null },
+      question: '/explain how it works',
+    });
+    assert.ok(slashPrompt.startsWith('/explain how it works\n\n---\nContext:'));
+    assert.match(slashPrompt, /> RDMA/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('HTTP server validates Origin, streams mock agy turn, and persists result', async () => {
   const dir = mkTmp();
   const fakeAgy = path.join(dir, 'fake-agy');
@@ -331,6 +395,9 @@ test('bundled MCP App stdio server exposes aux_pane tool, app.html, and polling 
       { id: 'auto', label: 'Default Model' },
       { id: 'fast-1', label: 'Fast Model' },
     ]);
+
+    const listedSkills = (await client.callTool({ name: 'treechat_list_skills', arguments: { workspaceDir: dir } })).structuredContent;
+    assert.ok(Array.isArray(listedSkills.skills));
 
     const sent = await client.callTool({
       name: 'treechat_send_message',

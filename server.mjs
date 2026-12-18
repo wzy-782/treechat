@@ -87,6 +87,9 @@ const server = http.createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && pathname === '/api/health') return sendJson(res, 200, engine.health());
       if (req.method === 'GET' && pathname === '/api/models') return sendJson(res, 200, await engine.listModels());
+      if (req.method === 'GET' && pathname === '/api/skills') {
+        return sendJson(res, 200, engine.listSkills(url.searchParams.get('workspaceDir') || ''));
+      }
       if (req.method === 'GET' && pathname === '/api/trees') return sendJson(res, 200, engine.listTrees());
       if (req.method === 'POST' && pathname === '/api/trees') return sendJson(res, 201, engine.createTree(await readJson(req)));
 

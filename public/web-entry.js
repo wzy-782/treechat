@@ -13,6 +13,7 @@ async function requestJson(url, opts = {}) {
 const api = {
   health: () => requestJson('/api/health'),
   listModels: () => requestJson('/api/models'),
+  listSkills: (workspaceDir = '') => requestJson(`/api/skills?workspaceDir=${encodeURIComponent(workspaceDir)}`),
   listTrees: () => requestJson('/api/trees'),
   getTree: (id) => requestJson(`/api/trees/${encodeURIComponent(id)}`),
   createTree: (body) => requestJson('/api/trees', { method: 'POST', body: JSON.stringify(body) }),

@@ -5,8 +5,11 @@ import {
   filterTreeNodes,
   getAncestorIds,
   getAncestorList,
+  groupModels,
   layoutTree,
+  pickDefaultEffort,
   resolveAnchor,
+  resolveGroupedModel,
   splitAnchorSegments,
 } from '/core.js';
 
@@ -129,7 +132,9 @@ export function startApp(api) {
     messages: $('messages'),
     composer: $('composer'),
     composerInput: $('composer-input'),
+    skillMenu: $('skill-menu'),
     modelSelect: $('model-select'),
+    effortSelect: $('effort-select'),
     sendBtn: $('send-btn'),
     stopBtn: $('stop-btn'),
     popover: $('branch-popover'),
@@ -157,7 +162,14 @@ export function startApp(api) {
     collapsed: new Set(),
     filterQuery: '',
     openOnly: false,
+    modelGroups: [],
+    selectedBase: '',
+    selectedEffort: '',
     selectedModel: '',
+    skills: [],
+    skillsWorkspace: null,
+    skillMatches: [],
+    skillIndex: 0,
     treeMode: 'list', // 'list' | 'map'
     drawerOpen: false, // narrow screens
     sidebarCollapsed: false, // wide screens
@@ -777,7 +789,102 @@ export function startApp(api) {
       state.filterQuery = '';
       els.treeSearch.value = '';
     }
+    loadSkills(tree.workspaceDir);
     renderAll(!preserveNode);
+  }
+
+  function loadSkills(workspaceDir = '') {
+    const dir = workspaceDir || '';
+    if (state.skillsWorkspace === dir) return;
+    state.skillsWorkspace = dir;
+    api.listSkills?.(dir).then(({ skills }) => {
+      if (state.skillsWorkspace === dir) state.skills = skills || [];
+    }).catch(() => {});
+  }
+
+  function syncEffortDropdown() {
+    const group = state.modelGroups.find((g) => g.base === state.selectedBase);
+    const efforts = group?.efforts ?? [];
+    els.effortSelect.innerHTML = '';
+    if (!efforts.length) {
+      els.effortSelect.hidden = true;
+      state.selectedModel = resolveGroupedModel(state.modelGroups, state.selectedBase, '');
+      return;
+    }
+    state.selectedEffort = pickDefaultEffort(efforts, state.selectedEffort);
+    for (const e of efforts) {
+      const opt = document.createElement('option');
+      opt.value = e.effort;
+      opt.textContent = e.effort;
+      if (e.effort === state.selectedEffort) opt.selected = true;
+      els.effortSelect.append(opt);
+    }
+    els.effortSelect.hidden = false;
+    state.selectedModel = resolveGroupedModel(state.modelGroups, state.selectedBase, state.selectedEffort);
+  }
+
+  function hideSkillMenu() {
+    els.skillMenu.hidden = true;
+    state.skillMatches = [];
+    state.skillIndex = 0;
+  }
+
+  function renderSkillMenu() {
+    const val = els.composerInput.value;
+    const pos = els.composerInput.selectionStart ?? val.length;
+    const before = val.slice(0, pos);
+    const m = before.match(/^\/([a-z0-9_-]*)$/i);
+    if (!m || !state.skills.length) {
+      hideSkillMenu();
+      return;
+    }
+    const q = m[1].toLowerCase();
+    const matches = state.skills
+      .filter((s) => !q || s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q))
+      .sort((a, b) => {
+        const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+        const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+        return aStarts - bStarts || a.name.localeCompare(b.name);
+      })
+      .slice(0, 12);
+    if (!matches.length) {
+      hideSkillMenu();
+      return;
+    }
+    state.skillMatches = matches;
+    state.skillIndex = Math.min(state.skillIndex, matches.length - 1);
+    els.skillMenu.innerHTML = '';
+    matches.forEach((s, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `skill-item${idx === state.skillIndex ? ' is-selected' : ''}`;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(idx === state.skillIndex));
+      const name = document.createElement('span');
+      name.className = 'skill-item-name';
+      name.textContent = `/${s.name}`;
+      const desc = document.createElement('span');
+      desc.className = 'skill-item-desc';
+      desc.textContent = s.description;
+      btn.append(name, desc);
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        applySkill(s.name);
+      });
+      els.skillMenu.append(btn);
+    });
+    els.skillMenu.hidden = false;
+  }
+
+  function applySkill(name) {
+    const val = els.composerInput.value;
+    const pos = els.composerInput.selectionStart ?? val.length;
+    const rest = val.slice(pos).replace(/^\s*/, '');
+    const prefix = `/${name} `;
+    els.composerInput.value = prefix + rest;
+    els.composerInput.focus();
+    els.composerInput.setSelectionRange(prefix.length, prefix.length);
+    hideSkillMenu();
   }
 
   async function refreshTreeList() {
@@ -1017,7 +1124,12 @@ export function startApp(api) {
     copyText(md).then(() => showToast(`Copied Markdown (${n} node${n === 1 ? '' : 's'})`));
   });
   els.modelSelect.addEventListener('change', () => {
-    state.selectedModel = els.modelSelect.value;
+    state.selectedBase = els.modelSelect.value;
+    syncEffortDropdown();
+  });
+  els.effortSelect.addEventListener('change', () => {
+    state.selectedEffort = els.effortSelect.value;
+    state.selectedModel = resolveGroupedModel(state.modelGroups, state.selectedBase, state.selectedEffort);
   });
 
   els.treeSelect.addEventListener('change', () => {
@@ -1046,6 +1158,7 @@ export function startApp(api) {
       state.tree = tree;
       state.activeNodeId = tree.rootId;
       state.collapsed.clear();
+      loadSkills(tree.workspaceDir);
       renderAll(true);
       els.composerInput.focus();
     } catch (err) {
@@ -1126,7 +1239,33 @@ export function startApp(api) {
     if (node?.parentId && node.anchor?.exact) selectNode(node.parentId, node.id);
   });
 
+  els.composerInput.addEventListener('input', renderSkillMenu);
+  els.composerInput.addEventListener('blur', () => setTimeout(hideSkillMenu, 120));
   els.composerInput.addEventListener('keydown', (e) => {
+    if (!els.skillMenu.hidden && state.skillMatches.length) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.skillIndex = (state.skillIndex + 1) % state.skillMatches.length;
+        renderSkillMenu();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.skillIndex = (state.skillIndex - 1 + state.skillMatches.length) % state.skillMatches.length;
+        renderSkillMenu();
+        return;
+      }
+      if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        applySkill(state.skillMatches[state.skillIndex].name);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        hideSkillMenu();
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       els.composer.requestSubmit();
@@ -1327,20 +1466,24 @@ export function startApp(api) {
         els.agyStatus.hidden = false;
       }
       api.subscribe(handleEvent);
+      loadSkills('');
       api.listModels?.().then(({ models, defaultModel }) => {
-        if (!models?.length) return;
+        const groups = groupModels(models);
+        if (!groups.length) return;
+        state.modelGroups = groups;
         els.modelSelect.innerHTML = '';
         const def = document.createElement('option');
         def.value = '';
         def.textContent = defaultModel ? `Default (${defaultModel})` : 'Model: default';
         els.modelSelect.append(def);
-        for (const m of models) {
+        for (const g of groups) {
           const opt = document.createElement('option');
-          opt.value = m.id;
-          opt.textContent = m.label;
+          opt.value = g.base;
+          opt.textContent = g.base;
           els.modelSelect.append(opt);
         }
         els.modelSelect.hidden = false;
+        syncEffortDropdown();
       }).catch(() => {});
       await refreshTreeList();
       booted = true;

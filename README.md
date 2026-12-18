@@ -7,7 +7,7 @@ Explore codebases and documentation as an arbitrarily deep **branching conversat
 - **Highlight to branch (infinite depth):** select any term or paragraph in a reply, click **Ask side question**, and ask a nested follow-up—children, grandchildren, and beyond.
 - **Inline hyperlinks back into branches:** returning to a parent wraps every branched span as a clickable link (amber while open, green once marked **Done**) with overlap support and a **Jump back** bar.
 - **Compact Tree outline + zoomable Map:** switch between a slim collapsible sidebar outline (with search, an **Open** unresolved filter, and open-descendant badges) and a zoomable/pannable SVG map.
-- **Reads your local repo:** each tree targets a local folder and runs your signed-in `agy` CLI in read-only mode, with foldable tool steps, hover `Copy` on code blocks, a per-message model selector, and one-click **Export** to Markdown.
+- **Reads your local repo:** each tree targets a local folder and runs your signed-in `agy` CLI in read-only mode, with foldable tool steps, hover `Copy` on code blocks, `/` skill autocomplete, a 2-fold model + thinking effort selector, and one-click **Export** to Markdown.
 - **Jump from the main chat:** highlight text -> click **Quote** -> type `/treechat <question>` to open the side panel straight onto a new tree with your quote.
 
 ## Prerequisites

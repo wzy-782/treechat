@@ -69,6 +69,12 @@ const TOOLS = [
     _meta: APP_ONLY,
   },
   {
+    name: 'treechat_list_skills',
+    description: 'List available global and workspace skills for slash-command autocomplete.',
+    inputSchema: { type: 'object', properties: { workspaceDir: { type: 'string' } } },
+    _meta: APP_ONLY,
+  },
+  {
     name: 'treechat_list_trees',
     description: 'List saved conversation trees.',
     inputSchema: { type: 'object', properties: {} },
@@ -170,6 +176,8 @@ async function handleTool(name, args = {}) {
       return ok(engine.health());
     case 'treechat_list_models':
       return ok(await engine.listModels());
+    case 'treechat_list_skills':
+      return ok(engine.listSkills(args.workspaceDir));
     case 'treechat_list_trees':
       return ok(engine.listTrees());
     case 'treechat_get_tree':
