@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "treechat",
+  "displayName": "TreeChat",
+  "version": "0.1.0",
+  "description": "Branching conversation tree in the side panel: highlight any reply to ask nested side questions, return via inline links, and navigate with a tree or map.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "wzy-782",
+    "url": "https://github.com/wzy-782"
+  },
+  "homepage": "https://github.com/wzy-782/treechat",
+  "repository": "https://github.com/wzy-782/treechat",
+  "license": "MIT",
+  "keywords": [
+    "tree",
+    "branching",
+    "reading",
+    "codebase",
+    "notes",
+    "side-questions"
+  ],
+  "suggestedPrompts": [
+    "Open TreeChat in the side panel",
+    "Help me explore this repository using TreeChat",
+    "Start a branching reading session in TreeChat"
+  ]
+}

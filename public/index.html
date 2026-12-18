@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TreeChat</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="toggle-tree-btn" class="icon-btn tree-toggle" title="Toggle conversation tree" aria-label="Toggle conversation tree">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+          <circle cx="3.5" cy="3.5" r="1.5" />
+          <circle cx="11.5" cy="6.5" r="1.5" />
+          <circle cx="11.5" cy="12" r="1.5" />
+          <path d="M5 3.5h2a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 0 10 12M8.5 6.5H10" />
+        </svg>
+        <span id="tree-count-badge" class="count-badge" hidden></span>
+      </button>
+      <select id="tree-select" class="tree-select" aria-label="Select conversation tree"></select>
+      <button id="new-tree-btn" class="icon-btn" title="New conversation tree" aria-label="New conversation tree">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+          <path d="M8 3v10M3 8h10" />
+        </svg>
+      </button>
+      <button id="delete-tree-btn" class="btn btn-ghost btn-xs" title="Delete current tree" hidden>Delete</button>
+    </div>
+    <div class="topbar-right">
+      <span id="agy-status" class="status-pill" hidden></span>
+      <button id="export-md-btn" class="btn btn-ghost btn-xs" title="Copy entire tree as Markdown" hidden>Export</button>
+      <button id="topbar-map-btn" class="btn btn-ghost btn-xs" title="Toggle zoomable tree map" hidden>Map</button>
+    </div>
+  </header>
+
+  <main id="workspace" class="workspace">
+    <div id="drawer-backdrop" class="drawer-backdrop"></div>
+
+    <aside id="tree-pane" class="tree-pane mode-list" aria-label="Conversation tree">
+      <div class="pane-toolbar">
+        <div class="seg" role="tablist" aria-label="Tree view mode">
+          <button id="mode-list-btn" class="seg-btn is-active" type="button" role="tab" aria-selected="true">Tree</button>
+          <button id="mode-map-btn" class="seg-btn" type="button" role="tab" aria-selected="false">Map</button>
+        </div>
+        <span id="tree-stats" class="muted"></span>
+        <div id="zoom-controls" class="zoom-controls" hidden>
+          <button id="zoom-out-btn" class="icon-btn icon-btn-sm" title="Zoom out">−</button>
+          <span id="zoom-label" class="zoom-label">100%</span>
+          <button id="zoom-in-btn" class="icon-btn icon-btn-sm" title="Zoom in">+</button>
+          <button id="zoom-fit-btn" class="btn btn-ghost btn-xs" title="Fit entire tree">Fit</button>
+        </div>
+        <button id="close-tree-btn" class="icon-btn icon-btn-sm close-drawer-btn" title="Close" aria-label="Close tree">✕</button>
+      </div>
+
+      <div id="tree-filter-bar" class="tree-filter-bar">
+        <input id="tree-search" class="tree-search" type="search" placeholder="Filter branches…" aria-label="Filter branches" />
+        <button id="open-only-btn" class="btn btn-ghost btn-xs" type="button" title="Show only unresolved branches">Open</button>
+      </div>
+
+      <div id="tree-list-wrap" class="tree-list-wrap" role="tree" aria-label="Branch outline"></div>
+
+      <div id="tree-canvas-wrap" class="tree-canvas-wrap" hidden>
+        <svg id="tree-svg" class="tree-svg">
+          <g id="tree-viewport">
+            <g id="tree-edges"></g>
+            <g id="tree-nodes"></g>
+          </g>
+        </svg>
+      </div>
+
+      <div class="tree-legend">
+        <span><i class="dot dot-open"></i>Open</span>
+        <span><i class="dot dot-understood"></i>Done</span>
+        <span id="legend-hint" class="muted">Click to jump</span>
+      </div>
+    </aside>
+
+    <div id="splitter" class="splitter" role="separator" aria-orientation="vertical" aria-label="Resize tree panel"></div>
+
+    <section id="chat-pane" class="chat-pane" aria-label="Active conversation">
+      <div id="empty-state" class="empty-state">
+        <h2>TreeChat</h2>
+        <p>Explore a local repo or folder as a branching conversation. Highlight text in any reply to ask a nested side question, and return through the inline link.</p>
+        <button id="empty-new-btn" class="btn btn-primary">+ New tree</button>
+      </div>
+
+      <div id="node-view" class="node-view" hidden>
+        <div class="node-header">
+          <div class="meta-row">
+            <nav id="breadcrumbs" class="breadcrumbs" aria-label="Topic path"></nav>
+            <span id="workspace-badge" class="workspace-badge" hidden></span>
+          </div>
+          <div class="node-title-row">
+            <input id="node-summary-input" class="node-summary-input" type="text" maxlength="80" aria-label="Node summary" title="Click to edit brief summary" />
+            <div class="node-actions">
+              <button id="add-branch-btn" class="btn btn-ghost btn-xs" title="Start a side question without highlighting">+ Branch</button>
+              <button id="toggle-status-btn" class="btn btn-ghost btn-xs" title="Toggle understood status">Mark done</button>
+              <button id="delete-node-btn" class="btn btn-ghost btn-xs btn-danger-ghost" hidden>Delete</button>
+            </div>
+          </div>
+          <button id="anchor-callout" class="anchor-callout" type="button" hidden>
+            <span class="anchor-callout-label">From parent</span>
+            <q id="anchor-callout-text"></q>
+            <span class="anchor-callout-jump">Jump back ↗</span>
+          </button>
+        </div>
+
+        <div id="messages" class="messages"></div>
+
+        <form id="composer" class="composer">
+          <div class="composer-box">
+            <textarea id="composer-input" rows="2" placeholder="Ask about this repo… (Enter to send)"></textarea>
+            <div class="composer-footer">
+              <span class="composer-hint">Highlight text to branch</span>
+              <div class="composer-btns">
+                <select id="model-select" class="model-select" aria-label="Model" title="Model for next message" hidden></select>
+                <button id="stop-btn" type="button" class="btn btn-danger btn-xs" hidden>Stop</button>
+                <button id="send-btn" type="submit" class="btn btn-primary btn-xs">Send</button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <div id="branch-popover" class="popover" hidden>
+    <button id="popover-trigger" type="button" class="btn btn-primary btn-xs">Ask side question</button>
+    <form id="popover-form" class="popover-form" hidden>
+      <div class="popover-quote" id="popover-quote"></div>
+      <textarea id="popover-input" rows="2" placeholder="What do you want to clarify?"></textarea>
+      <div class="popover-actions">
+        <span class="muted">Enter · Esc</span>
+        <div>
+          <button id="popover-cancel" type="button" class="btn btn-ghost btn-xs">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-xs">Ask</button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <div id="overlap-popover" class="popover overlap-popover" hidden></div>
+
+  <dialog id="new-tree-dialog" class="dialog">
+    <form id="new-tree-form" method="dialog">
+      <h3>New conversation tree</h3>
+      <label class="field">
+        <span>Local repo or folder path</span>
+        <input id="new-tree-dir" type="text" required placeholder="/path/to/repo" autocomplete="off" />
+      </label>
+      <label class="field">
+        <span>Title <span class="muted">(optional)</span></span>
+        <input id="new-tree-title" type="text" maxlength="64" placeholder="e.g. How request routing works" />
+      </label>
+      <p id="new-tree-error" class="form-error" hidden></p>
+      <div class="dialog-actions">
+        <button id="new-tree-cancel" type="button" class="btn btn-ghost btn-sm">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">Create</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script type="module" src="/web-entry.js"></script>
+</body>
+</html>
